@@ -1,0 +1,18 @@
+# Core: parsing, merging, de-identification (steps 1-2)
+pandas
+pyyaml
+beautifulsoup4          # Google Takeout HTML parsing
+presidio-analyzer
+presidio-anonymizer
+spacy
+# After installing, download the spaCy model(s) named in your config, e.g.:
+#   python -m spacy download en_core_web_sm
+
+# Translation (step 3) -- only needed if you run the translation step
+fasttext-wheel
+huggingface_hub
+transformers
+accelerate
+bitsandbytes            # 4-bit quantization (CUDA only)
+torch
+tqdm

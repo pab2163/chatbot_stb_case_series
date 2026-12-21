@@ -1,0 +1,199 @@
+# =============================================================================
+# Pipeline configuration. Copy this file to config.yaml (which is gitignored)
+# and edit it. Every script reads config.yaml from the repo root by default,
+# or pass --config /path/to/your_config.yaml.
+# =============================================================================
+
+paths:
+  # RAW, identifiable chatbot exports: one subfolder per participant, holding
+  # that participant's ChatGPT / Claude / Copilot export files.
+  #   <chatbot_input_dir>/<participant>/<export files>
+  # Steps 1a-1c also write raw (NOT de-identified) intermediate CSVs into
+  # these participant folders.
+  chatbot_input_dir: /path/to/raw/chatbot_exports
+
+  # PRIVATE folder for the entity maps (re-identification keys: original
+  # names/emails/... next to their PERSON1/EMAIL_ADDRESS1 labels). One map
+  # per participant, shared by ALL parsers, so a label means the same person
+  # across platforms and timepoints:
+  #   <entity_map_dir>/<participant>/entity_map.json
+  # If unset (null), maps go in <chatbot_input_dir>/<participant>/. Must NOT
+  # be inside either output folder (the scripts refuse).
+  entity_map_dir: null
+
+  # Where de-identified per-platform CSVs (steps 1a-1c), the merged file per
+  # participant (step 2) and the translated file (step 3) are written.
+  deidentified_output_dir: /path/to/deidentified_output
+
+  # RAW Google Takeout ZIPs: one top-level subfolder per participant; ZIPs
+  # can be nested any depth below it.  Leave as-is / null if you have no
+  # Google Takeout data and skip step 1d.
+  google_takeout_input_dir: /path/to/raw/google_takeout
+
+  # Where step 1d writes Gemini / AI Mode output (one folder per participant
+  # and timepoint).
+  google_output_dir: /path/to/google_takeout_output
+
+# -----------------------------------------------------------------------------
+# Timepoints (data-collection waves). Ordered list: the FIRST entry with a
+# matching pattern wins, so put more specific patterns first. Patterns are
+# case-insensitive regular expressions searched anywhere in:
+#   - the export FILE NAME           (ChatGPT / Claude / Copilot, steps 1a-1c)
+#   - the ZIP's path relative to google_takeout_input_dir, i.e. folder names
+#     AND file name                  (Google Takeout, step 1d)
+# A file that matches no pattern stops the parsers with an error (steps 1a-1c)
+# or is reported as FAILED (step 1d) -- nothing is silently mislabeled.
+#
+# The label is used in output file and folder names and in the 'timepoint'
+# column of the merged file, so keep labels short, with no spaces or slashes.
+#
+# For a single collection with no repeated exports, use an empty list:
+#   timepoints: []
+# and every file gets the label "all".
+# -----------------------------------------------------------------------------
+timepoints:
+  - label: month6
+    patterns: ["6month", "month6"]
+  - label: month3
+    patterns: ["3month", "month3", "followup"]   # bare "followup" only after the 6-month check
+  - label: baseline
+    patterns: ["baseline"]
+
+# Chronological order of the labels above, earliest first. (The list above is
+# ordered for pattern matching, which isn't necessarily chronological.) Used
+# by the merge: each export contains the participant's whole history so far,
+# so a message repeated in several exports is kept once, attributed to the
+# EARLIEST timepoint it appeared in. Defaults to the order of the list above.
+timepoint_order: [baseline, month3, month6]
+
+participants:
+  # Optional regex applied (re.match, anchored at the start) to each
+  # participant FOLDER name under chatbot_input_dir and
+  # google_takeout_input_dir.
+  #   null           -> every subfolder is a participant; id = folder name
+  #   with a group   -> id = capture group 1; non-matching folders are skipped
+  #                     e.g. '^([A-Za-z0-9]+)' turns 'P001_followup' into 'P001'
+  #   without group  -> non-matching folders are skipped; id = folder name
+  folder_regex: null
+
+# -----------------------------------------------------------------------------
+# De-identification (chatbot_pipeline/deidentify.py, Microsoft Presidio +
+# spaCy). READ the "IMPORTANT ABOUT SCORING" notes in that module and the
+# Limitations section of the README before choosing thresholds.
+# -----------------------------------------------------------------------------
+deidentification:
+  # Each detection has a confidence score; it is redacted if the score is at
+  # least its entity type's threshold below. Base scores (see deidentify.py):
+  #   PERSON 0.85 (spaCy; rises toward 1.0 with a cue word like "name"),
+  #   EMAIL_ADDRESS 0.5, PHONE_NUMBER 0.4, IP_ADDRESS 0.6, CREDIT_CARD 0.3 then
+  #   checksum-validated, and very low (0.01-0.1) for the generic-number
+  #   formats (bank, passport, driver license, weak SSN/ITIN) -- a nearby cue
+  #   word ("account", "passport", "ssn", ...) adds ~0.35.
+  # The defaults below aim to redact as much identifying information as
+  # possible without redacting every long number in the text:
+  #   - names, emails, phones, IPs and valid card numbers: always
+  #   - SSN / ITIN: strong formats always, weak formats with a cue word
+  #   - bank / passport / driver-license numbers: only with a cue word
+  #   - street addresses, P.O. boxes and "City, ST 12345": always; a bare
+  #     5-digit ZIP code only with a cue word ("zip", "address", ...)
+  # Raise PERSON to 0.95 for fewer false positives (but most names are then
+  # missed); lowering the 0.4/0.6 values redacts nearly every long number.
+  # Entries listed here are MERGED over these same built-in defaults; set an
+  # entry to null to use score_threshold for that entity instead.
+  entity_score_thresholds:
+    PERSON: 0.85
+    EMAIL_ADDRESS: 0.5
+    PHONE_NUMBER: 0.4
+    CREDIT_CARD: 0.3
+    IP_ADDRESS: 0.6
+    US_SSN: 0.4
+    US_ITIN: 0.4
+    US_BANK_NUMBER: 0.4
+    US_PASSPORT: 0.4
+    US_DRIVER_LICENSE: 0.6
+    STREET_ADDRESS: 0.4
+
+  # Fallback threshold for any entity type in entity_types that has no entry
+  # in entity_score_thresholds.
+  score_threshold: 0.5
+
+  # One spaCy model per language. Each model must be downloaded first:
+  #   python -m spacy download en_core_web_sm
+  # Use en_core_web_lg (or _trf) for better English name recall.
+  # For data with non-English text, add a model per language, e.g.
+  #   - lang_code: es
+  #     spacy_model: es_core_news_sm
+  # Every text is then analyzed once per language and detections combined.
+  # Presidio's context boost uses English cue words, so non-English names
+  # stay at the 0.85 base score -- keep PERSON at 0.85 (the default) if you
+  # add languages.
+  languages:
+    - lang_code: en
+      spacy_model: en_core_web_sm
+
+  # Entity types to detect. STREET_ADDRESS is this pipeline's own recognizer
+  # (Presidio has none); the rest are Presidio's. Other available types
+  # include LOCATION, DATE_TIME, URL, IBAN_CODE, MEDICAL_LICENSE (spaCy's
+  # LOCATION / DATE_TIME are very broad -- they redact every city, country
+  # and date; add LOCATION if place names alone are identifying in your data).
+  entity_types:
+    - PERSON
+    - EMAIL_ADDRESS
+    - PHONE_NUMBER
+    - CREDIT_CARD
+    - IP_ADDRESS
+    - US_SSN
+    - US_BANK_NUMBER
+    - US_ITIN
+    - US_PASSPORT
+    - US_DRIVER_LICENSE
+    - STREET_ADDRESS
+
+  # Terms that are never redacted. Leave protected_terms unset to use the
+  # built-in default list (pronouns + crisis-line terms such as "988"; see
+  # DEFAULT_PROTECTED_TERMS in deidentify.py); setting it REPLACES that list.
+  # extra_protected_terms is ADDED to whichever list is in use.
+  # protected_terms: [...]
+  extra_protected_terms: []
+
+# -----------------------------------------------------------------------------
+# Per-step options
+# -----------------------------------------------------------------------------
+parsing:
+  # overwrite: false -> skip a participant/timepoint whose DE-IDENTIFIED
+  # output already exists (a run that failed part-way is retried).
+  chatgpt:
+    overwrite: false
+    # Only keep the branch the participant last saw (the path to
+    # current_node). true = also keep edited-away / regenerated branches
+    # (column is_current_branch marks which is which).
+    include_all_branches: false
+    # Messages ChatGPT hides from the conversation view (system prompt,
+    # custom instructions, ...).
+    include_hidden_messages: false
+    # Export files whose NAME contains any of these are not ChatGPT exports.
+    exclude_filename_keywords: [claude, copilot, google]
+  claude:
+    overwrite: false
+  copilot:
+    overwrite: false
+
+google_takeout:
+  overwrite: false            # skip participant/timepoints that already finished successfully
+  deidentify: true            # run the PII redaction pass before writing output
+  verbose: true               # detailed per-file parse diagnostics in the logs
+  zip_glob: "*google*.zip"    # which ZIP files are Takeout exports
+  # ZIPs whose path BELOW google_takeout_input_dir (case-insensitive)
+  # contains any of these are skipped.
+  exclude_path_keywords: ["demo", "test", "pilot"]
+
+merge:
+  overwrite: false            # skip participants whose <id>_merged.csv is newer than all their inputs
+  include_ai_mode: false      # also merge Google Search "AI Mode" conversations
+
+translation:
+  # Only translate participant folders under deidentified_output_dir whose
+  # name fully matches this regex (null = all folders). The rest of the
+  # translation settings are command-line options of
+  # scripts/03_translate_batch.py (see --help).
+  participant_dir_regex: null
