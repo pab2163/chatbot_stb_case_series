@@ -1,10 +1,13 @@
-# Chatbot conversation-log pipeline
+# Chatbot log pipeline for Case-Series Study
 
 Scripts for turning participants' exported AI-chatbot histories (**ChatGPT**,
 **Claude**, **Microsoft Copilot**, and **Google Gemini / Search "AI Mode"** via
 Google Takeout) into one harmonized, de-identified, chronologically ordered
 table per participant, with optional language detection and machine
 translation of non-English messages into English.
+
+This is code used for "Characterizing AI Chatbot Logs Among Youth Visiting the Emergency Department for Suicide Concerns: A Case Series Study", which has been refactored for greater compatibility with processing multiple chatbot log datasets. 
+
 
 Everything runs locally. De-identification uses
 [Microsoft Presidio](https://microsoft.github.io/presidio/) with spaCy, and
