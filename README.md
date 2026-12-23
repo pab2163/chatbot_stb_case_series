@@ -6,7 +6,7 @@ Google Takeout) into one harmonized, de-identified, chronologically ordered
 table per participant, with optional language detection and machine
 translation of non-English messages into English.
 
-This is code used for "Characterizing AI Chatbot Logs Among Youth Visiting the Emergency Department for Suicide Concerns: A Case Series Study", which has been refactored for greater compatibility with processing multiple chatbot log datasets. 
+This is code used for "Characterizing AI Chatbot Logs Among Youth Visiting the Emergency Department for Suicide Concerns: A Case Series Study", which has been refactored for deidentification and greater compatibility with processing multiple chatbot log datasets. 
 
 
 Everything runs locally. De-identification uses
@@ -247,3 +247,8 @@ All of these are set in the config under `deidentification`:
   otherwise sometimes flag.
 
 URLs are deliberately left untouched so they don't trigger false positives.
+
+
+## Use of Large Language Models
+
+The authors used variants of Anthropic’s Claude models (Sonnet 4 and 5 series, Opus 4 and 5 series) for developing and documenting analysis code. 
